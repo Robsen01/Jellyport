@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Jellyport</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="drop" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6m-2.5-2.5L12 17l2.5-2.5"/></symbol>
+    <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h6m8 2V9l3 1"/><ellipse cx="16" cy="18.5" rx="2" ry="1.5"/></symbol>
+    <symbol id="disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M6 12a6 6 0 0 1 6-6m6 6a6 6 0 0 1-6 6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="top-inner">
+      <div class="brand"><span class="brand-icon"><svg><use href="#wave"/></svg></span>Jellyport</div>
+      <button id="connection-chip" class="chip" type="button"><span class="status-dot"></span><span id="connection-label">Disconnected</span></button>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Import music<span>.</span></h1>
+      <p>Send albums and playlists straight to your Jellyfin library.</p>
+    </div>
+    <div class="workspace">
+      <section class="panel source-panel" aria-labelledby="source-title">
+        <div class="panel-heading"><span class="heading-icon purple"><svg><use href="#upload"/></svg></span><h2 id="source-title">Source &amp; import</h2></div>
+        <div id="drop-zone" class="drop-zone">
+          <div class="drop-icon"><svg><use href="#drop"/></svg></div>
+          <h3 id="drop-title">Drop a music folder</h3>
+          <p id="drop-detail">Albums, loose tracks, or an M3U/M3U8 playlist.</p>
+          <div class="drop-actions">
+            <button type="button" class="button secondary" id="browse-source"><svg><use href="#folder"/></svg>Browse folder</button>
+            <button type="button" class="quiet" id="browse-playlist">Choose playlist</button>
+          </div>
+          <button type="button" class="icon-button clear-source" id="clear-source" aria-label="Remove source" hidden><svg><use href="#close"/></svg></button>
+        </div>
+        <div class="formats" id="formats" aria-label="Supported formats"><span>FLAC</span><span>MP3</span><span>M4A</span><span>WAV</span><span>OPUS</span><span>+ more</span></div>
+        <p id="source-error" role="alert" class="error" hidden></p>
+        <details id="track-preview" hidden>
+          <summary id="track-summary">Track preview</summary>
+          <ol id="track-list"></ol>
+        </details>
+        <fieldset class="modes">
+          <legend>Import as</legend>
+          <label class="mode"><input type="radio" name="mode" value="playlist" checked><span class="mode-content"><svg class="purple"><use href="#list"/></svg><span><strong>Playlist</strong><small>Copy tracks and create a playlist</small></span><i></i></span></label>
+          <label class="mode"><input type="radio" name="mode" value="album"><span class="mode-content"><svg class="green"><use href="#disc"/></svg><span><strong>Album</strong><small>Copy files into the music library</small></span><i></i></span></label>
+        </fieldset>
+        <label class="field"><span id="name-label">Playlist name</span><input id="import-name" type="text" placeholder="e.g. Late Night Rotation" maxlength="160" autocomplete="off"></label>
+        <label id="public-option" class="check-row"><input id="public-playlist" type="checkbox"> Share playlist with other Jellyfin users</label>
+      </section>
+
+      <section class="panel server-panel" aria-labelledby="server-title">
+        <div class="panel-heading"><span class="heading-icon green"><svg><use href="#server"/></svg></span><h2 id="server-title">Destination</h2></div>
+        <form id="connection-form">
+          <label class="field"><span>Jellyfin server</span><input type="url" required id="server" placeholder="https://jellyfin.home" spellcheck="false" autocomplete="off"></label>
+          <div id="credentials">
+            <div class="credentials">
+              <label class="field"><span>Username</span><input id="username" required placeholder="Jellyfin user" autocomplete="username"></label>
+              <label class="field"><span>Password</span><input id="password" type="password" placeholder="••••••••" autocomplete="off"></label>
+            </div>
+            <label id="http-option" class="check-row" hidden><input id="allow-http" type="checkbox"> Allow HTTP on my trusted network</label>
+          </div>
+          <div id="account" class="account" hidden><svg><use href="#check"/></svg><span id="account-name"></span></div>
+          <button type="submit" class="button secondary connect" id="connect-button">Connect to Jellyfin<svg><use href="#arrow"/></svg></button>
+          <p class="error" role="alert" id="connection-error" hidden></p>
+        </form>
+        <div class="divider"></div>
+        <label class="field" for="destination"><span>Music folder on this computer</span></label>
+        <div class="input-group">
+          <input id="destination" placeholder="Browse or paste a mounted path" spellcheck="false" autocomplete="off">
+          <button type="button" id="browse-destination" class="icon-button" aria-label="Browse for music destination"><svg><use href="#folder"/></svg></button>
+        </div>
+        <label class="field server-path"><span>Music folder as seen by Jellyfin</span><input id="server-path" placeholder="e.g. /media/music" spellcheck="false" autocomplete="off"></label>
+        <p class="field-help">Both paths should point to the same folder. Use Jellyfin’s internal path if it runs in Docker.</p>
+        <div class="privacy"><svg><use href="#lock"/></svg><span>Credentials stay in this session.</span></div>
+      </section>
+    </div>
+
+    <section class="action-bar" aria-label="Import status">
+      <div class="action-status">
+        <div id="import-status" role="status" aria-live="polite"><strong id="status-title">Waiting for files</strong><span id="status-detail">Choose a source folder to get started.</span></div>
+        <progress id="progress" max="1" value="0" aria-label="Import progress" hidden></progress>
+      </div>
+      <div class="action-buttons">
+        <button type="button" id="dismiss" class="quiet" hidden>Dismiss</button>
+        <button type="button" id="start" class="button primary" disabled><svg><use href="#upload"/></svg><span id="start-label">Start import</span></button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

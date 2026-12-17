@@ -1,0 +1,29 @@
+[package]
+name = "jellyport"
+version = "0.1.0"
+edition = "2021"
+description = "Desktop music importer for Jellyfin"
+default-run = "jellyport"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog"]
+
+[[bin]]
+name = "jellyport"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true , features = [] }
+
+[dependencies]
+natord = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+zeroize = { version = "1", features = ["alloc"] }
