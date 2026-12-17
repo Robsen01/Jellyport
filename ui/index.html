@@ -13,7 +13,7 @@
     <symbol id="wave" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></symbol>
     <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="drop" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6m-2.5-2.5L12 17l2.5-2.5"/></symbol>
-    <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></symbol>
+    <symbol id="server-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></symbol>
     <symbol id="list" viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h6m8 2V9l3 1"/><ellipse cx="16" cy="18.5" rx="2" ry="1.5"/></symbol>
     <symbol id="disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M6 12a6 6 0 0 1 6-6m6 6a6 6 0 0 1-6 6"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
@@ -62,7 +62,7 @@
       </section>
 
       <section class="panel server-panel" aria-labelledby="server-title">
-        <div class="panel-heading"><span class="heading-icon green"><svg><use href="#server"/></svg></span><h2 id="server-title">Destination</h2></div>
+        <div class="panel-heading"><span class="heading-icon green"><svg><use href="#server-icon"/></svg></span><h2 id="server-title">Destination</h2></div>
         <form id="connection-form">
           <label class="field"><span>Jellyfin server</span><input type="url" required id="server" placeholder="https://jellyfin.home" spellcheck="false" autocomplete="off"></label>
           <div id="credentials">
