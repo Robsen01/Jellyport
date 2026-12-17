@@ -77,13 +77,16 @@
           <p class="error" role="alert" id="connection-error" hidden></p>
         </form>
         <div class="divider"></div>
-        <label class="field" for="destination"><span>Music folder on this computer</span></label>
+        <label class="field" for="destination"><span>Import to</span></label>
         <div class="input-group">
-          <input id="destination" placeholder="Browse or paste a mounted path" spellcheck="false" autocomplete="off">
+          <input id="destination" placeholder="Choose your Jellyfin music library folder" spellcheck="false" autocomplete="off">
           <button type="button" id="browse-destination" class="icon-button" aria-label="Browse for music destination"><svg><use href="#folder"/></svg></button>
         </div>
-        <label class="field server-path"><span>Music folder as seen by Jellyfin</span><input id="server-path" placeholder="e.g. /media/music" spellcheck="false" autocomplete="off"></label>
-        <p class="field-help">Both paths should point to the same folder. Use Jellyfin’s internal path if it runs in Docker.</p>
+        <details class="server-path">
+          <summary>Jellyfin path mapping</summary>
+          <label class="field"><span>Path on the Jellyfin server</span><input id="server-path" placeholder="e.g. /media/music" spellcheck="false" autocomplete="off"></label>
+          <p class="field-help">Set this if Jellyfin sees the import folder at a different path, such as inside Docker.</p>
+        </details>
         <div class="privacy"><svg><use href="#lock"/></svg><span>Credentials stay in this session.</span></div>
       </section>
     </div>

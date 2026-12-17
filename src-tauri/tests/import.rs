@@ -123,19 +123,41 @@ fn jellyfin_uses_the_base_path_and_creates_a_private_ordered_playlist() {
         let exchanges = [
             (
                 "POST /jellyfin/Users/AuthenticateByName",
-                r#"{"AccessToken":"local-token","User":{"Id":"account","Name":"Listener","Policy":{}}}"#,
+                "200 OK",
+                r#"{"AccessToken":"local-token","User":{"Id":"account","Name":"Listener","Policy":{"IsAdministrator":true}}}"#,
             ),
-            ("POST /jellyfin/Library/Media/Updated", "{}"),
+            (
+                "POST /jellyfin/Library/Media/Updated",
+                "403 Forbidden",
+                "{}",
+            ),
+            (
+                "GET /jellyfin/ScheduledTasks",
+                "200 OK",
+                r#"[{"Id":"a6eda117732b43e890900858dee41b75","Key":"RefreshLibrary"}]"#,
+            ),
+            (
+                "POST /jellyfin/ScheduledTasks/Running/a6eda117732b43e890900858dee41b75",
+                "204 No Content",
+                "",
+            ),
             (
                 "GET /jellyfin/Items?",
-                r#"{"Items":[{"Id":"id-b","Path":"D:\\Music\\Rotation\\02.mp3"},{"Id":"id-a","Path":"D:\\Music\\Rotation\\01.flac"}]}"#,
+                "200 OK",
+                r#"{"Items":[{"Id":"id-b","Path":"D:\\Music\\Rotation\\02.mp3"}]}"#,
+            ),
+            (
+                "GET /jellyfin/Items?",
+                "200 OK",
+                r#"{"Items":[{"Id":"id-a","Path":"D:\\Music\\Rotation\\01.flac"}]}"#,
             ),
             (
                 "POST /jellyfin/Playlists",
+                "200 OK",
                 r#"{"Id":"a6eda117732b43e890900858dee41b75"}"#,
             ),
         ];
-        for (index, (prefix, body)) in exchanges.into_iter().enumerate() {
+        for (index, (prefix, status, body)) in exchanges.into_iter().enumerate() {
             let (mut client, _) = listener.accept().unwrap();
             client
                 .set_read_timeout(Some(Duration::from_secs(5)))
@@ -144,6 +166,9 @@ fn jellyfin_uses_the_base_path_and_creates_a_private_ordered_playlist() {
             let mut request = String::new();
             reader.read_line(&mut request).unwrap();
             assert!(request.starts_with(prefix), "{request}");
+            if matches!(index, 4 | 5) {
+                assert!(request.contains(&format!("startIndex={}", index - 4)));
+            }
             let mut length = 0;
             let mut token = false;
             loop {
@@ -160,18 +185,24 @@ fn jellyfin_uses_the_base_path_and_creates_a_private_ordered_playlist() {
             assert_eq!(token, index > 0);
             let mut payload = vec![0; length];
             reader.read_exact(&mut payload).unwrap();
-            if index == 3 {
+            if prefix.ends_with("/Library/Media/Updated") {
+                let notification: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(notification["Updates"][0]["Path"], r"D:\Music\Rotation");
+            }
+            if prefix.ends_with("/Playlists") {
                 let playlist: serde_json::Value = serde_json::from_slice(&payload).unwrap();
                 assert_eq!(playlist["Ids"], serde_json::json!(["id-a", "id-b", "id-a"]));
                 assert_eq!(playlist["IsPublic"], false);
             }
-            write!(client, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            write!(client, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
     });
 
     let session = connect(&server, "Listener", "example".into(), true, "local-test").unwrap();
-    let root = MusicRoot::parse("D:/Music").unwrap();
-    session.request_scan(&root.join("Rotation", Path::new("")));
+    let root = MusicRoot::for_destination(Path::new("/Volumes/Music"), "D:/Music").unwrap();
+    session
+        .request_scan(&root.join("Rotation", Path::new("")))
+        .unwrap();
     let paths = ["01.flac", "02.mp3"].map(|name| root.join("Rotation", Path::new(name)));
     let ids = session
         .wait_for_tracks(&paths, root.windows, |_| {})

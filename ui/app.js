@@ -71,16 +71,17 @@ function syncControls() {
   $("server").readOnly = !!account || connecting;
   $("password").readOnly = connecting;
   $("username").readOnly = connecting;
-  for (const id of ["destination", "server-path", "import-name", "browse-source", "browse-playlist", "browse-destination", "clear-source", "public-playlist"]) {
+  for (const id of ["destination", "import-name", "browse-source", "browse-playlist", "browse-destination", "clear-source", "public-playlist"]) {
     $(id).disabled = busy || retry || (scanning && ["browse-source", "browse-playlist", "clear-source"].includes(id));
   }
+  $("server-path").disabled = busy;
   for (const radio of document.querySelectorAll("input[name=mode]")) radio.disabled = busy || retry;
   $("name-label").textContent = isPlaylist() ? "Playlist name" : "Album folder name";
   $("import-name").placeholder = isPlaylist() ? "e.g. Late Night Rotation" : "e.g. Kind of Blue";
   $("public-option").hidden = !isPlaylist();
   $("start").disabled = busy || scanning || connecting || !account ||
-    (!retry && (!preview || !$("import-name").value.trim() || !$("destination").value.trim() || !$("server-path").value.trim()));
-  $("start-label").textContent = busy ? "Importing…" : retry ? "Check again" : "Start import";
+    (!retry && (!preview || !$("import-name").value.trim() || !$("destination").value.trim()));
+  $("start-label").textContent = busy ? (retry ? "Checking…" : "Importing…") : retry ? "Check again" : "Start import";
   $("dismiss").hidden = !retry || busy;
 }
 
@@ -88,7 +89,7 @@ function currentReadiness() {
   if (busy || retry || scanning) return;
   if (!preview) status("Waiting for files", "Choose a source folder to get started.");
   else if (!account) status("Source ready", "Connect to Jellyfin to continue.");
-  else if (!$("destination").value.trim() || !$("server-path").value.trim()) status("Source ready", "Set both music folder paths.");
+  else if (!$("destination").value.trim()) status("Source ready", "Choose where to import the music.");
   else if (!$("import-name").value.trim()) status("Source ready", "Enter a name for this import.");
   else status("Ready to import", "Jellyport will copy the files and wait for Jellyfin to index them.");
 }
@@ -230,8 +231,11 @@ function renderProgress(update) {
   bar.value = update.totalBytes ? update.bytes : update.done;
   if (update.phase === "copy") {
     status("Copying music", `${update.done} of ${update.total} tracks · ${bytes(update.bytes)} of ${bytes(update.totalBytes)}`);
+  } else if (update.phase === "scan") {
+    bar.removeAttribute("value");
+    status("Requesting a Jellyfin scan", "The files have been copied to your music library folder.");
   } else if (update.phase === "index") {
-    status("Waiting for Jellyfin", `${update.done} of ${update.total} tracks indexed.`);
+    status("Checking Jellyfin indexing", `${update.done} of ${update.total} tracks found in Jellyfin.`);
   } else {
     status("Creating playlist", "Adding the indexed tracks to your Jellyfin playlist.");
   }
@@ -241,7 +245,8 @@ $("start").addEventListener("click", async () => {
   if (!desktop || busy) return;
   busy = true;
   syncControls();
-  status(retry ? "Checking Jellyfin" : "Preparing import", "Checking the source and destination.");
+  if (retry) status("Checking Jellyfin", "Looking for the files already copied.");
+  else status("Preparing import", "Checking the source and destination.");
   const onProgress = new desktop.core.Channel();
   onProgress.onmessage = renderProgress;
   try {
@@ -253,7 +258,9 @@ $("start").addEventListener("click", async () => {
       playlist: isPlaylist(),
       public: $("public-playlist").checked,
     };
-    const outcome = await (retry ? invoke("check_import", { onProgress }) : invoke("start_import", { request, onProgress }));
+    const outcome = await (retry
+      ? invoke("check_import", { serverPath: request.serverPath, onProgress })
+      : invoke("start_import", { request, onProgress }));
     retry = outcome.canRetry;
     if (outcome.success || !retry) {
       source = undefined;

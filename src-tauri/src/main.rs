@@ -6,6 +6,7 @@ use jellyport::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -21,7 +22,9 @@ type Shared = Arc<Mutex<JobState>>;
 
 struct Pending {
     session_identity: (reqwest::Url, String),
+    local_root: PathBuf,
     root: MusicRoot,
+    scan_requested: bool,
     name: String,
     destination: files::Copied,
     playlist: bool,
@@ -130,7 +133,7 @@ async fn start_import(
         if state.pending.is_some() {
             return Err("Finish or dismiss the previous import first.".into());
         }
-        let root = MusicRoot::parse(&request.server_path)?;
+        let root = MusicRoot::for_destination(&request.destination, &request.server_path)?;
         let name = request.name.trim();
         files::validate_name(name)?;
         let preview = files::inspect(&request.source)?;
@@ -147,7 +150,9 @@ async fn start_import(
         let destination = files::copy(&preview, &request.destination, name, report)?;
         state.pending = Some(Pending {
             session_identity,
+            local_root: request.destination,
             root,
+            scan_requested: false,
             name: name.into(),
             destination,
             playlist: request.playlist,
@@ -161,6 +166,7 @@ async fn start_import(
 #[tauri::command]
 async fn check_import(
     state: State<'_, Shared>,
+    server_path: String,
     on_progress: Channel<Progress>,
 ) -> Result<Outcome, String> {
     let state = Arc::clone(state.inner());
@@ -168,6 +174,15 @@ async fn check_import(
         let mut state = state
             .try_lock()
             .map_err(|_| "An import is already in progress.")?;
+        let pending = state
+            .pending
+            .as_mut()
+            .ok_or("There is no import waiting for Jellyfin.")?;
+        let root = MusicRoot::for_destination(&pending.local_root, &server_path)?;
+        if root != pending.root {
+            pending.root = root;
+            pending.scan_requested = false;
+        }
         finish(&mut state, &on_progress)
     })
     .await
@@ -184,13 +199,17 @@ fn finish(state: &mut JobState, channel: &Channel<Progress>) -> Result<Outcome, 
     let session = state.session.as_ref().ok_or("Connect to Jellyfin first.")?;
     let pending = state
         .pending
-        .as_ref()
+        .as_mut()
         .ok_or("There is no import waiting for Jellyfin.")?;
     let path = pending.root.join(&pending.name, Path::new(""));
-    let track_paths: Vec<_> = pending
-        .destination
-        .tracks
-        .iter()
+    let tracks = if pending.playlist {
+        &pending.destination.order
+    } else {
+        &pending.destination.tracks
+    };
+    let distinct_tracks: HashSet<_> = tracks.iter().collect();
+    let track_paths: Vec<_> = distinct_tracks
+        .into_iter()
         .map(|track| pending.root.join(&pending.name, track))
         .collect();
     let track_count = track_paths.len();
@@ -203,8 +222,15 @@ fn finish(state: &mut JobState, channel: &Channel<Progress>) -> Result<Outcome, 
             total_bytes: 0,
         });
     };
+    let mut scan_issue = String::new();
+    if !pending.scan_requested {
+        report("scan", 0, 0);
+        match session.request_scan(&path) {
+            Ok(()) => pending.scan_requested = true,
+            Err(error) => scan_issue = format!(" {error}"),
+        }
+    }
     report("index", 0, track_count);
-    session.request_scan(&path);
     let ids = match session.wait_for_tracks(&track_paths, pending.root.windows, |done| {
         report("index", done, track_count)
     }) {
@@ -214,7 +240,7 @@ fn finish(state: &mut JobState, channel: &Channel<Progress>) -> Result<Outcome, 
                 success: false,
                 can_retry: true,
                 message: format!(
-                    "Copied to {}. {error}",
+                    "Copied to {}. {error}{scan_issue} Jellyport checked {path}. Verify the Jellyfin path mapping and library access, then run Scan Media Library in Jellyfin and select Check again.",
                     pending.destination.folder.display()
                 ),
             })

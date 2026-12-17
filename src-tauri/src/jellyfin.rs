@@ -171,32 +171,39 @@ impl Session {
         let _ = self.request(Method::POST, "Sessions/Logout").send();
     }
 
-    pub fn request_scan(&self, path: &str) {
-        let _ = self
-            .request(Method::POST, "Library/Media/Updated")
-            .json(&json!({"Updates": [{"Path": path, "UpdateType": "Created"}]}))
-            .send();
-
-        if self.user.policy.is_administrator {
-            let tasks = send(
-                self.request(Method::GET, "ScheduledTasks"),
-                "Read scan task",
-            )
-            .and_then(|response| {
-                response
-                    .json::<Vec<Task>>()
-                    .map_err(|_| "Invalid scan task list.".into())
-            });
-            if let Ok(tasks) = tasks {
-                if let Some(task) = tasks.into_iter().find(|task| {
-                    task.key == "RefreshLibrary" && uuid::Uuid::parse_str(&task.id).is_ok()
-                }) {
-                    let _ = self
-                        .request(Method::POST, &format!("ScheduledTasks/Running/{}", task.id))
-                        .send();
-                }
-            }
+    pub fn request_scan(&self, path: &str) -> Result<(), String> {
+        let notification = send(
+            self.request(Method::POST, "Library/Media/Updated")
+                .json(&json!({"Updates": [{"Path": path, "UpdateType": "Created"}]})),
+            "Notify Jellyfin of the import",
+        );
+        if !self.user.policy.is_administrator {
+            return notification.map(|_| ());
         }
+
+        let full_scan = self.request_library_scan();
+        match (notification, full_scan) {
+            (Err(notify), Err(scan)) => Err(format!("{notify} {scan}")),
+            _ => Ok(()),
+        }
+    }
+
+    fn request_library_scan(&self) -> Result<(), String> {
+        let tasks: Vec<Task> = send(
+            self.request(Method::GET, "ScheduledTasks"),
+            "Read Jellyfin scan tasks",
+        )?
+        .json()
+        .map_err(|_| "Jellyfin returned an invalid scan task list.")?;
+        let task = tasks
+            .into_iter()
+            .find(|task| task.key == "RefreshLibrary" && uuid::Uuid::parse_str(&task.id).is_ok())
+            .ok_or("Jellyfin did not list its Scan Media Library task.")?;
+        send(
+            self.request(Method::POST, &format!("ScheduledTasks/Running/{}", task.id)),
+            "Start Jellyfin library scan",
+        )?;
+        Ok(())
     }
 
     pub fn wait_for_tracks(
@@ -210,28 +217,39 @@ impl Session {
             .map(|path| path_key(path, windows_paths))
             .collect();
         let deadline = Instant::now() + Duration::from_secs(100);
+        let mut found = HashMap::new();
         loop {
-            let mut found = HashMap::new();
             let mut offset = 0;
-            loop {
-                let page: ItemPage = send(
-                    self.request(Method::GET, "Items").query(&[
-                        ("userId", self.user.id.as_str()),
-                        ("recursive", "true"),
-                        ("includeItemTypes", "Audio"),
-                        ("fields", "Path"),
-                        ("enableImages", "false"),
-                        ("enableUserData", "false"),
-                        ("enableTotalRecordCount", "false"),
-                        ("sortBy", "DateCreated,SortName"),
-                        ("sortOrder", "Descending"),
-                        ("limit", "500"),
-                        ("startIndex", &offset.to_string()),
-                    ]),
+            while Instant::now() < deadline {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let response = send(
+                    self.request(Method::GET, "Items")
+                        .timeout(remaining.min(Duration::from_secs(20)))
+                        .query(&[
+                            ("userId", self.user.id.as_str()),
+                            ("recursive", "true"),
+                            ("includeItemTypes", "Audio"),
+                            ("fields", "Path"),
+                            ("enableImages", "false"),
+                            ("enableUserData", "false"),
+                            ("enableTotalRecordCount", "false"),
+                            ("sortBy", "DateCreated,SortName"),
+                            ("sortOrder", "Descending"),
+                            ("limit", "500"),
+                            ("startIndex", &offset.to_string()),
+                        ]),
                     "Read indexed tracks",
-                )?
-                .json()
-                .map_err(|_| "Jellyfin returned an invalid track list.")?;
+                );
+                let page: ItemPage = match response {
+                    Ok(response) => response
+                        .json()
+                        .map_err(|_| "Jellyfin returned an invalid track list.")?,
+                    Err(_) if Instant::now() >= deadline => break,
+                    Err(error) => return Err(error),
+                };
                 let count = page.items.len();
                 for item in page.items {
                     if let Some(path) = item.path {
@@ -245,15 +263,21 @@ impl Session {
                 if found.len() == wanted.len() {
                     return Ok(found);
                 }
-                if count < 500 || Instant::now() >= deadline {
+                if count == 0 {
                     break;
                 }
                 offset += count;
             }
             if Instant::now() >= deadline {
-                return Err(format!("Jellyfin indexed {} of {} tracks. Check the server music path and library access, then check again.", found.len(), wanted.len()));
+                return Err(format!(
+                    "Found {} of {} tracks in Jellyfin.",
+                    found.len(),
+                    wanted.len()
+                ));
             }
-            thread::sleep(Duration::from_secs(4));
+            thread::sleep(
+                Duration::from_secs(4).min(deadline.saturating_duration_since(Instant::now())),
+            );
         }
     }
 
@@ -282,12 +306,25 @@ impl Session {
     }
 }
 
+#[derive(PartialEq, Eq)]
 pub struct MusicRoot {
     prefix: String,
     pub windows: bool,
 }
 
 impl MusicRoot {
+    pub fn for_destination(destination: &Path, server_path: &str) -> Result<Self, String> {
+        if server_path.trim().is_empty() {
+            Self::parse(
+                destination
+                    .to_str()
+                    .ok_or("Use a UTF-8 destination path.")?,
+            )
+        } else {
+            Self::parse(server_path)
+        }
+    }
+
     pub fn parse(path: &str) -> Result<Self, String> {
         let path = path.trim();
         let bytes = path.as_bytes();
@@ -336,9 +373,20 @@ impl MusicRoot {
 }
 
 pub fn path_key(path: &str, windows: bool) -> String {
-    if windows {
+    let path = if windows {
         path.replace('\\', "/").to_lowercase()
     } else {
         path.to_owned()
+    };
+    let mut key = String::new();
+    if windows && path.starts_with("//") {
+        key.push('/');
     }
+    for (index, part) in path.split('/').filter(|part| !part.is_empty()).enumerate() {
+        if index > 0 || path.starts_with('/') {
+            key.push('/');
+        }
+        key.push_str(part);
+    }
+    key
 }
